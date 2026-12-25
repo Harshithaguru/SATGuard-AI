@@ -80,10 +80,13 @@ function MissionControlApp() {
     user,
     profile,
     authReady,
+    profileLoading,
+    profileWarning,
     isFlightDirector,
     logout,
     resendVerification,
     refreshAuthProfile,
+    dismissProfileWarning,
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<NavTab>(() => getTabFromPath(window.location.pathname));
@@ -1161,7 +1164,7 @@ function MissionControlApp() {
     window.history.replaceState({}, '', '/login');
   }, [logout]);
 
-  if (!authReady) {
+  if (!authReady || (Boolean(user) && profileLoading && !profile)) {
     return (
       <div className="min-h-screen bg-[#07090E] flex items-center justify-center text-slate-400 gap-3 text-sm">
         <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />
@@ -1170,7 +1173,7 @@ function MissionControlApp() {
     );
   }
 
-  if (!user || !profile) {
+  if (!user) {
     return (
       <AuthPage
         onSuccess={() => {
@@ -1181,6 +1184,16 @@ function MissionControlApp() {
     );
   }
 
+  const effectiveProfile: OperatorProfile = profile ?? {
+    id: user.uid,
+    full_name: user.displayName || user.email?.split('@')[0] || 'Orbital Operator',
+    email: user.email || '',
+    role: isFlightDirector ? 'flight_director' : 'telemetry_analyst',
+    assigned_satellite_id: 'SAT-ALPHA-01',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
   const alertSat = kpis.activeFaultSats[0] || null;
 
   return (
@@ -1188,7 +1201,7 @@ function MissionControlApp() {
       <MissionHeader
         activeTab={activeTab}
         onSelectTab={navigateTab}
-        profile={profile}
+        profile={effectiveProfile}
         isFlightDirector={isFlightDirector}
         onLogout={handleLogout}
       />
@@ -1209,6 +1222,22 @@ function MissionControlApp() {
       )}
 
       <main className="flex-1 max-w-[1480px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {profileWarning && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-amber-950/35 border border-amber-500/40 rounded-lg text-xs text-amber-100">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>{profileWarning}</span>
+            </div>
+            <button
+              type="button"
+              onClick={dismissProfileWarning}
+              className="px-3 py-1 border border-amber-400/50 rounded hover:bg-amber-900/40 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {!user.emailVerified && (
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-amber-950/35 border border-amber-500/40 rounded-lg text-xs text-amber-100">
             <div className="flex items-center gap-2.5">

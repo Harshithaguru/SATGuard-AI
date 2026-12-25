@@ -1,5 +1,9 @@
-import firebaseConfig from '../../firebase-applet-config.json';
-import { auth, markWebChannelOffline, shouldPreferRest } from './firebase.ts';
+import {
+  auth,
+  markWebChannelOffline,
+  resolvedFirebaseConfig as firebaseConfig,
+  shouldPreferRest,
+} from './firebase.ts';
 
 const DOCS_BASE = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents`;
 

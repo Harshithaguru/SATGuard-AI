@@ -7,11 +7,57 @@ import {
   initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import firebaseAppletConfig from '../../firebase-applet-config.json';
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+export const resolvedFirebaseConfig = {
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY?.trim() || firebaseAppletConfig.apiKey || '').trim(),
+  authDomain: (
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || firebaseAppletConfig.authDomain || ''
+  ).trim(),
+  projectId: (
+    import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim() || firebaseAppletConfig.projectId || ''
+  ).trim(),
+  storageBucket: (
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || firebaseAppletConfig.storageBucket || ''
+  ).trim(),
+  messagingSenderId: (
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() ||
+    firebaseAppletConfig.messagingSenderId ||
+    ''
+  ).trim(),
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID?.trim() || firebaseAppletConfig.appId || '').trim(),
+  firestoreDatabaseId: (
+    import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim() ||
+    firebaseAppletConfig.firestoreDatabaseId ||
+    ''
+  ).trim(),
+};
+
+const REQUIRED_CONFIG_MAP: Array<[keyof typeof resolvedFirebaseConfig, string]> = [
+  ['apiKey', 'VITE_FIREBASE_API_KEY'],
+  ['authDomain', 'VITE_FIREBASE_AUTH_DOMAIN'],
+  ['projectId', 'VITE_FIREBASE_PROJECT_ID'],
+  ['appId', 'VITE_FIREBASE_APP_ID'],
+  ['firestoreDatabaseId', 'VITE_FIREBASE_DATABASE_ID'],
+];
+
+export const missingFirebaseConfigKeys: string[] = REQUIRED_CONFIG_MAP.filter(
+  ([key]) => !resolvedFirebaseConfig[key]
+).map(([, envName]) => envName);
+
+export const firebaseConfigError: string | null =
+  missingFirebaseConfigKeys.length > 0
+    ? `Missing required Firebase configuration keys: ${missingFirebaseConfigKeys.join(', ')}. Check .env (VITE_FIREBASE_*) or firebase-applet-config.json.`
+    : null;
+
+if (firebaseConfigError) {
+  console.error(`[SATGuard AI Firebase Config Error] ${firebaseConfigError}`);
+}
+
+const app = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig);
 
 function createFirestoreClient(): Firestore {
+  const dbId = resolvedFirebaseConfig.firestoreDatabaseId || undefined;
   try {
     return initializeFirestore(
       app,
@@ -19,10 +65,11 @@ function createFirestoreClient(): Firestore {
         experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
-      firebaseConfig.firestoreDatabaseId
+      dbId
     );
-  } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  } catch (err) {
+    console.warn('initializeFirestore fell back to getFirestore:', err);
+    return dbId ? getFirestore(app, dbId) : getFirestore(app);
   }
 }
 
@@ -107,7 +154,7 @@ export function handleFirestoreError(
 async function probeRestReachability(): Promise<boolean> {
   try {
     const res = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/test/connection?key=${firebaseConfig.apiKey}`
+      `https://firestore.googleapis.com/v1/projects/${resolvedFirebaseConfig.projectId}/databases/${resolvedFirebaseConfig.firestoreDatabaseId}/documents/test/connection?key=${resolvedFirebaseConfig.apiKey}`
     );
     // Any HTTP response (including 403/404) confirms Firestore backend is live & reachable over HTTPS REST.
     return res.status > 0;

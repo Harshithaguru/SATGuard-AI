@@ -16,7 +16,6 @@ import {
 import {
   db,
   handleFirestoreError,
-  isConfiguredDirectorEmail,
   OperationType,
 } from './firebase.ts';
 import {
@@ -186,10 +185,10 @@ export async function createOperatorProfile(params: {
   emailVerified: boolean;
   assignedSatelliteId?: string;
 }): Promise<OperatorProfile> {
-  const role: OperatorRole =
-    params.emailVerified && isConfiguredDirectorEmail(params.email)
-      ? 'flight_director'
-      : 'telemetry_analyst';
+  // firestore.rules enforces incoming().role == 'telemetry_analyst' on self-create
+  // so no client can self-escalate on signup. Flight Director elevation happens
+  // via Firestore backend promotion (or VITE_DEFAULT_DIRECTOR_EMAIL hint for read-only UI).
+  const role: OperatorRole = 'telemetry_analyst';
 
   const rawName = params.fullName.trim();
   const safeName = rawName.length >= 2 ? rawName.slice(0, 118) : 'Orbital Operator';

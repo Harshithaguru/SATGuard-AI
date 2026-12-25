@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ShieldAlert, Lock, ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext.tsx';
+import { firebaseConfigError } from '../lib/firebase.ts';
 
 const AUTH_BACKDROP = '/src/assets/images/orbital_auth_backdrop_1798183540256.jpg';
 
@@ -11,7 +12,14 @@ const SATELLITE_OPTIONS = [
 ];
 
 export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
-  const { signInWithEmail, registerWithEmail, signInWithGoogle, authBusy } = useAuth();
+  const {
+    signInWithEmail,
+    registerWithEmail,
+    signInWithGoogle,
+    signInWithGoogleRedirect,
+    authBusy,
+  } = useAuth();
+  const [popupBlocked, setPopupBlocked] = useState(false);
   const [mode, setMode] = useState<'login' | 'register'>(() =>
     window.location.pathname === '/register' ? 'register' : 'login'
   );
@@ -31,21 +39,53 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
   };
 
   const formatAuthError = (err: unknown): string => {
+    const code = (err as { code?: string } | null)?.code || '';
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('auth/operation-not-allowed')) {
-      return 'Email/Password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method). Use Google Sign-In below for immediate verified access, or enable Email/Password in your Firebase project.';
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+    if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+      return `auth/unauthorized-domain: "${currentHost}" is not authorized in Firebase Auth. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
     }
-    if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password')) {
-      return 'Invalid email address or password. Please verify your credentials.';
+    if (code === 'auth/invalid-api-key' || msg.includes('auth/invalid-api-key')) {
+      return 'auth/invalid-api-key: Your Firebase API key is invalid or missing. Check VITE_FIREBASE_API_KEY / firebase-applet-config.json.';
     }
-    if (msg.includes('auth/email-already-in-use')) {
-      return 'An operator account already exists for that email. Switch to Sign In.';
+    if (
+      code === 'auth/popup-blocked' ||
+      msg.includes('auth/popup-blocked') ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      msg.includes('auth/operation-not-supported-in-this-environment')
+    ) {
+      return 'Google sign-in popup was blocked by the browser or preview iframe. Allow popups for this site, sign in with Email/Password below, or try redirect sign-in in a standalone tab.';
     }
-    if (msg.includes('auth/weak-password')) {
-      return 'Password must be at least 6 characters long.';
+    if (code === 'auth/popup-closed-by-user' || msg.includes('auth/popup-closed-by-user')) {
+      return 'Google sign-in popup was closed before completion. Try again or sign in with Email/Password.';
     }
-    if (msg.includes('auth/popup-closed-by-user')) {
-      return 'Google sign-in popup was closed before completion.';
+    if (code === 'auth/operation-not-allowed' || msg.includes('auth/operation-not-allowed')) {
+      return 'auth/operation-not-allowed: Email/Password sign-in is not enabled in Firebase Console (Authentication → Sign-in method). Use Google Sign-In above or enable Email/Password.';
+    }
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found' ||
+      msg.includes('auth/invalid-credential') ||
+      msg.includes('auth/wrong-password')
+    ) {
+      return 'Invalid email address or password (auth/invalid-credential). Verify your credentials or create an account.';
+    }
+    if (code === 'auth/email-already-in-use' || msg.includes('auth/email-already-in-use')) {
+      return 'An operator account already exists for that email (auth/email-already-in-use). Switch to Sign In.';
+    }
+    if (code === 'auth/weak-password' || msg.includes('auth/weak-password')) {
+      return 'Password must be at least 6 characters long (auth/weak-password).';
+    }
+    if (code === 'auth/network-request-failed' || msg.includes('auth/network-request-failed')) {
+      return 'Network error contacting Firebase Auth (auth/network-request-failed). Check your internet connection or VPN/firewall.';
+    }
+    if (code === 'auth/too-many-requests' || msg.includes('auth/too-many-requests')) {
+      return 'Too many failed attempts (auth/too-many-requests). Wait a moment before retrying.';
+    }
+    if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+      return 'Firestore permission-denied while reading or creating your profile. Verify firestore.rules are deployed and your email is verified.';
     }
     return msg.replace(/^Firebase:\s*/i, '').trim();
   };
@@ -54,6 +94,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setPopupBlocked(false);
     try {
       if (mode === 'register') {
         if (fullName.trim().length < 2) {
@@ -68,6 +109,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
         onSuccess();
       }
     } catch (err) {
+      console.error('[SATGuard AI AuthPage] Form auth error:', err);
       setError(formatAuthError(err));
     }
   };
@@ -75,10 +117,34 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
   const handleGoogle = async () => {
     setError(null);
     setNotice(null);
+    setPopupBlocked(false);
     try {
       await signInWithGoogle();
       onSuccess();
     } catch (err) {
+      console.error('[SATGuard AI AuthPage] Google auth error:', err);
+      const code = (err as { code?: string } | null)?.code || '';
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        code === 'auth/popup-blocked' ||
+        msg.includes('auth/popup-blocked') ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        msg.includes('auth/operation-not-supported-in-this-environment')
+      ) {
+        setPopupBlocked(true);
+      }
+      setError(formatAuthError(err));
+    }
+  };
+
+  const handleGoogleRedirect = async () => {
+    setError(null);
+    setNotice('Redirecting to Google Sign-In...');
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      console.error('[SATGuard AI AuthPage] Google redirect error:', err);
+      setNotice(null);
       setError(formatAuthError(err));
     }
   };
@@ -185,10 +251,32 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
             </button>
           </div>
 
-          {error && (
-            <div className="flex items-start gap-2.5 p-3.5 bg-rose-950/40 border border-rose-500/40 rounded-lg text-sm text-rose-200">
+          {firebaseConfigError && (
+            <div className="flex items-start gap-2.5 p-3.5 bg-rose-950/50 border border-rose-500/60 rounded-lg text-sm text-rose-100">
               <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-              <span>{error}</span>
+              <span>{firebaseConfigError}</span>
+            </div>
+          )}
+
+          {error && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2.5 p-3.5 bg-rose-950/40 border border-rose-500/40 rounded-lg text-sm text-rose-200"
+            >
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+              {popupBlocked && (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={handleGoogleRedirect}
+                  className="self-start px-3 py-1.5 text-xs font-medium bg-slate-900 border border-rose-400/50 text-rose-100 rounded hover:bg-slate-800 transition-colors cursor-pointer"
+                >
+                  Try Google Redirect Sign-In (non-iframe tab)
+                </button>
+              )}
             </div>
           )}
 
@@ -201,7 +289,7 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
           {/* Primary Google Sign-In (Verified immediately) */}
           <button
             type="button"
-            disabled={authBusy}
+            disabled={authBusy || Boolean(firebaseConfigError)}
             onClick={handleGoogle}
             className="w-full flex items-center justify-center gap-3 py-2.5 px-4 bg-white text-slate-950 font-medium text-sm rounded-md hover:bg-slate-200 transition-colors disabled:opacity-60 cursor-pointer"
           >

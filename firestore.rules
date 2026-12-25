@@ -1,0 +1,418 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isFlightDirector() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'flight_director';
+    }
+
+    function isValidFleetId(fleetId) {
+      return fleetId is string && fleetId == 'orbitalguard-main';
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'id', 'full_name', 'email', 'role', 'assigned_satellite_id', 'created_at', 'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'full_name', 'email', 'role', 'assigned_satellite_id', 'created_at', 'updated_at'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.full_name is string && data.full_name.size() >= 2 && data.full_name.size() <= 120 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.role in ['flight_director', 'telemetry_analyst'] &&
+        data.assigned_satellite_id is string && isValidId(data.assigned_satellite_id) &&
+        data.assigned_satellite_id.size() <= 64 &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidSatellite(data) {
+      return data.keys().hasAll([
+          'id', 'fleet_id', 'name', 'orbit_type', 'status', 'last_contact',
+          'altitude_km', 'inclination_deg', 'uptime_pct', 'signal_latency_ms',
+          'health_score', 'active_fault', 'mission_role', 'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fleet_id', 'name', 'orbit_type', 'status', 'last_contact',
+          'altitude_km', 'inclination_deg', 'uptime_pct', 'signal_latency_ms',
+          'health_score', 'active_fault', 'mission_role', 'updated_at'
+        ]) &&
+        data.id is string && isValidId(data.id) && data.id.size() <= 64 &&
+        isValidFleetId(data.fleet_id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.orbit_type in ['LEO', 'GEO', 'MEO', 'SSO'] &&
+        data.status in ['NOMINAL', 'WARNING', 'CRITICAL', 'RECOVERING'] &&
+        data.last_contact is timestamp &&
+        data.altitude_km is number && data.altitude_km >= 100 && data.altitude_km <= 50000 &&
+        data.inclination_deg is number && data.inclination_deg >= 0 && data.inclination_deg <= 180 &&
+        data.uptime_pct is number && data.uptime_pct >= 0 && data.uptime_pct <= 100 &&
+        data.signal_latency_ms is number && data.signal_latency_ms >= 0 && data.signal_latency_ms <= 5000 &&
+        data.health_score is number && data.health_score >= 0 && data.health_score <= 100 &&
+        data.active_fault is string && data.active_fault.size() <= 64 &&
+        data.mission_role is string && data.mission_role.size() >= 2 && data.mission_role.size() <= 160 &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidTelemetryLog(data) {
+      return data.keys().hasAll([
+          'id', 'fleet_id', 'satellite_id', 'timestamp', 'battery_voltage',
+          'solar_array_temp', 'reaction_wheel_rpm', 'signal_strength_dbm',
+          'fuel_level_pct', 'is_anomaly', 'fault_type', 'recorded_by', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fleet_id', 'satellite_id', 'timestamp', 'battery_voltage',
+          'solar_array_temp', 'reaction_wheel_rpm', 'signal_strength_dbm',
+          'fuel_level_pct', 'is_anomaly', 'fault_type', 'recorded_by', 'created_at'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        isValidFleetId(data.fleet_id) &&
+        data.satellite_id is string && isValidId(data.satellite_id) && data.satellite_id.size() <= 64 &&
+        data.timestamp is timestamp &&
+        data.battery_voltage is number && data.battery_voltage >= 0 && data.battery_voltage <= 60 &&
+        data.solar_array_temp is number && data.solar_array_temp >= -200 && data.solar_array_temp <= 300 &&
+        data.reaction_wheel_rpm is number && data.reaction_wheel_rpm >= 0 && data.reaction_wheel_rpm <= 15000 &&
+        data.signal_strength_dbm is number && data.signal_strength_dbm >= -180 && data.signal_strength_dbm <= 0 &&
+        data.fuel_level_pct is number && data.fuel_level_pct >= 0 && data.fuel_level_pct <= 100 &&
+        data.is_anomaly is bool &&
+        data.fault_type is string && data.fault_type.size() <= 64 &&
+        data.recorded_by is string && data.recorded_by == request.auth.uid &&
+        data.created_at is timestamp;
+    }
+
+    function isValidOperationalLog(data) {
+      return data.keys().hasAll([
+          'id', 'fleet_id', 'satellite_id', 'timestamp', 'subsystem',
+          'severity', 'message', 'created_by', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fleet_id', 'satellite_id', 'timestamp', 'subsystem',
+          'severity', 'message', 'created_by', 'created_at'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        isValidFleetId(data.fleet_id) &&
+        data.satellite_id is string && isValidId(data.satellite_id) && data.satellite_id.size() <= 64 &&
+        data.timestamp is timestamp &&
+        data.subsystem in ['POWER', 'ADCS', 'COMMS', 'THERMAL', 'PAYLOAD', 'PROPULSION', 'SYSTEM'] &&
+        data.severity in ['INFO', 'WARN', 'CRITICAL'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        data.created_by is string && data.created_by == request.auth.uid &&
+        data.created_at is timestamp;
+    }
+
+    function isValidAiIncident(data) {
+      return data.keys().hasAll([
+          'id', 'fleet_id', 'satellite_id', 'anomaly_type', 'severity_score',
+          'summary', 'ai_explanation', 'recommended_actions', 'status',
+          'reviewed_by_user_id', 'reviewed_by_name', 'source', 'created_at', 'updated_at'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fleet_id', 'satellite_id', 'anomaly_type', 'severity_level', 'severity_score',
+          'summary', 'ai_explanation', 'recommended_actions', 'status',
+          'reviewed_by_user_id', 'reviewed_by_name', 'source', 'resolution_banner',
+          'created_at', 'updated_at'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        isValidFleetId(data.fleet_id) &&
+        data.satellite_id is string && isValidId(data.satellite_id) && data.satellite_id.size() <= 64 &&
+        data.anomaly_type is string && data.anomaly_type.size() >= 2 && data.anomaly_type.size() <= 100 &&
+        (!('severity_level' in data) || data.severity_level in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']) &&
+        data.severity_score is number && data.severity_score >= 0 && data.severity_score <= 100 &&
+        data.summary is string && data.summary.size() >= 4 && data.summary.size() <= 300 &&
+        data.ai_explanation is string && data.ai_explanation.size() >= 10 && data.ai_explanation.size() <= 3000 &&
+        data.recommended_actions is list && data.recommended_actions.size() >= 1 && data.recommended_actions.size() <= 10 &&
+        data.recommended_actions[0] is string && data.recommended_actions[0].size() <= 400 &&
+        data.status in ['OPEN', 'INVESTIGATING', 'AWAITING_APPROVAL', 'RECOVERY_EXECUTED', 'RESOLVED'] &&
+        data.reviewed_by_user_id is string && isValidId(data.reviewed_by_user_id) &&
+        data.reviewed_by_name is string && data.reviewed_by_name.size() >= 1 && data.reviewed_by_name.size() <= 120 &&
+        data.source in ['gemini-helium', 'fallback_playbook'] &&
+        (!('resolution_banner' in data) || (data.resolution_banner is string && data.resolution_banner.size() <= 160)) &&
+        data.created_at is timestamp &&
+        data.updated_at is timestamp;
+    }
+
+    function isValidIncidentEvent(data) {
+      return data.keys().hasAll([
+          'id', 'incident_id', 'fleet_id', 'event_type', 'message',
+          'actor_name', 'actor_uid', 'actor_role', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'incident_id', 'fleet_id', 'event_type', 'message',
+          'actor_name', 'actor_uid', 'actor_role', 'created_at'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.incident_id is string && isValidId(data.incident_id) &&
+        isValidFleetId(data.fleet_id) &&
+        data.event_type in ['DETECTED', 'DIAGNOSTIC_RUN', 'PLAYBOOK_GENERATED', 'APPROVAL_RECORDED', 'RECOVERY_EXECUTED', 'RESOLVED', 'NOTE'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        data.actor_name is string && data.actor_name.size() >= 1 && data.actor_name.size() <= 120 &&
+        data.actor_uid is string && data.actor_uid == request.auth.uid &&
+        data.actor_role in ['flight_director', 'telemetry_analyst'] &&
+        data.created_at is timestamp;
+    }
+
+    function isValidAiDiagnostic(data) {
+      return data.keys().hasAll([
+          'id', 'incident_id', 'fleet_id', 'satellite_id', 'abnormal_metric',
+          'deviation', 'history_delta', 'confidence_pct', 'uncertainty_note',
+          'affected_subsystem', 'root_cause_summary', 'created_by', 'source', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'incident_id', 'fleet_id', 'satellite_id', 'abnormal_metric',
+          'deviation', 'history_delta', 'confidence_pct', 'uncertainty_note',
+          'affected_subsystem', 'root_cause_summary', 'created_by', 'source', 'created_at'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.incident_id is string && isValidId(data.incident_id) &&
+        isValidFleetId(data.fleet_id) &&
+        data.satellite_id is string && isValidId(data.satellite_id) && data.satellite_id.size() <= 64 &&
+        data.abnormal_metric is string && data.abnormal_metric.size() >= 1 && data.abnormal_metric.size() <= 120 &&
+        data.deviation is string && data.deviation.size() >= 1 && data.deviation.size() <= 120 &&
+        data.history_delta is string && data.history_delta.size() >= 1 && data.history_delta.size() <= 200 &&
+        data.confidence_pct is number && data.confidence_pct >= 0 && data.confidence_pct <= 100 &&
+        data.uncertainty_note is string && data.uncertainty_note.size() <= 300 &&
+        data.affected_subsystem in ['POWER', 'ADCS', 'COMMS', 'THERMAL', 'PAYLOAD', 'PROPULSION', 'SYSTEM'] &&
+        data.root_cause_summary is string && data.root_cause_summary.size() >= 4 && data.root_cause_summary.size() <= 1200 &&
+        data.created_by is string && data.created_by == request.auth.uid &&
+        data.source in ['gemini-helium', 'fallback_playbook'] &&
+        data.created_at is timestamp;
+    }
+
+    function isValidApprovalHistory(data) {
+      return data.keys().hasAll([
+          'id', 'incident_id', 'fleet_id', 'operator_name', 'operator_uid',
+          'role', 'decision', 'comment', 'created_at'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'incident_id', 'fleet_id', 'operator_name', 'operator_uid',
+          'role', 'decision', 'comment', 'created_at'
+        ]) &&
+        data.id is string && isValidId(data.id) &&
+        data.incident_id is string && isValidId(data.incident_id) &&
+        isValidFleetId(data.fleet_id) &&
+        data.operator_name is string && data.operator_name.size() >= 1 && data.operator_name.size() <= 120 &&
+        data.operator_uid is string && data.operator_uid == request.auth.uid &&
+        data.role == 'flight_director' &&
+        data.decision in ['APPROVED', 'REJECTED'] &&
+        data.comment is string && data.comment.size() <= 300 &&
+        (data.decision != 'REJECTED' || data.comment.size() >= 4) &&
+        data.created_at is timestamp;
+    }
+
+    // --- /users/{userId} (Strict PII Isolation) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isFlightDirector());
+      allow list: if isFlightDirector();
+
+      allow create: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().id == userId &&
+        request.auth.token.email is string &&
+        incoming().email.lower() == request.auth.token.email.lower() &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        incoming().role == 'telemetry_analyst';
+
+      allow update: if isValidId(userId) &&
+        isVerifiedUser() &&
+        isValidUserProfile(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().email == existing().email &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        (
+          (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'assigned_satellite_id', 'updated_at'])
+          ) ||
+          (
+            isFlightDirector() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['full_name', 'role', 'assigned_satellite_id', 'updated_at'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // --- /satellites/{satelliteId} ---
+    match /satellites/{satelliteId} {
+      allow get: if isValidId(satelliteId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.fleet_id == 'orbitalguard-main';
+
+      allow create: if isValidId(satelliteId) &&
+        isFlightDirector() &&
+        isValidSatellite(incoming()) &&
+        incoming().id == satelliteId &&
+        incoming().updated_at == request.time;
+
+      allow update: if isValidId(satelliteId) &&
+        isFlightDirector() &&
+        isValidSatellite(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().fleet_id == existing().fleet_id &&
+        incoming().updated_at == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'last_contact', 'uptime_pct', 'signal_latency_ms',
+          'health_score', 'active_fault', 'updated_at'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // --- /telemetry_logs/{logId} ---
+    match /telemetry_logs/{logId} {
+      allow get: if isValidId(logId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.fleet_id == 'orbitalguard-main';
+
+      allow create: if isValidId(logId) &&
+        isVerifiedUser() &&
+        isValidTelemetryLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().created_at == request.time &&
+        incoming().timestamp == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // --- /operational_logs/{logId} ---
+    match /operational_logs/{logId} {
+      allow get: if isValidId(logId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.fleet_id == 'orbitalguard-main';
+
+      allow create: if isValidId(logId) &&
+        isVerifiedUser() &&
+        isValidOperationalLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().created_at == request.time &&
+        incoming().timestamp == request.time;
+
+      allow update, delete: if false;
+    }
+
+    function isAllowedIncidentTransition(oldStatus, newStatus) {
+      return oldStatus == newStatus ||
+        (oldStatus == 'OPEN' && newStatus in ['INVESTIGATING', 'AWAITING_APPROVAL', 'RECOVERY_EXECUTED', 'RESOLVED']) ||
+        (oldStatus == 'INVESTIGATING' && newStatus in ['AWAITING_APPROVAL', 'RECOVERY_EXECUTED', 'RESOLVED']) ||
+        (oldStatus == 'AWAITING_APPROVAL' && newStatus in ['INVESTIGATING', 'RECOVERY_EXECUTED', 'RESOLVED']) ||
+        (oldStatus == 'RECOVERY_EXECUTED' && newStatus == 'RESOLVED') ||
+        (oldStatus == 'RESOLVED' && newStatus == 'OPEN');
+    }
+
+    // --- /ai_incidents/{incidentId} ---
+    match /ai_incidents/{incidentId} {
+      allow get: if isValidId(incidentId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.fleet_id == 'orbitalguard-main';
+
+      allow create: if isValidId(incidentId) &&
+        isVerifiedUser() &&
+        isValidAiIncident(incoming()) &&
+        incoming().id == incidentId &&
+        incoming().reviewed_by_user_id == request.auth.uid &&
+        incoming().created_at == request.time &&
+        incoming().updated_at == request.time &&
+        exists(/databases/$(database)/documents/satellites/$(incoming().satellite_id));
+
+      allow update: if isValidId(incidentId) &&
+        isVerifiedUser() &&
+        isValidAiIncident(incoming()) &&
+        isAllowedIncidentTransition(existing().status, incoming().status) &&
+        incoming().id == existing().id &&
+        incoming().fleet_id == existing().fleet_id &&
+        incoming().satellite_id == existing().satellite_id &&
+        incoming().created_at == existing().created_at &&
+        incoming().updated_at == request.time &&
+        (
+          (
+            existing().status != 'RESOLVED' &&
+            incoming().status in ['INVESTIGATING', 'AWAITING_APPROVAL'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewed_by_user_id', 'reviewed_by_name', 'updated_at']) &&
+            incoming().reviewed_by_user_id == request.auth.uid
+          ) ||
+          (
+            isFlightDirector() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewed_by_user_id', 'reviewed_by_name', 'resolution_banner', 'updated_at'])
+          )
+        );
+
+      allow delete: if isValidId(incidentId) && isFlightDirector();
+    }
+
+    // --- /incident_events/{eventId} ---
+    match /incident_events/{eventId} {
+      allow get: if isValidId(eventId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.fleet_id == 'orbitalguard-main';
+
+      allow create: if isValidId(eventId) &&
+        isVerifiedUser() &&
+        isValidIncidentEvent(incoming()) &&
+        incoming().id == eventId &&
+        incoming().created_at == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // --- /ai_diagnostics/{diagnosticId} ---
+    match /ai_diagnostics/{diagnosticId} {
+      allow get: if isValidId(diagnosticId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.fleet_id == 'orbitalguard-main';
+
+      allow create: if isValidId(diagnosticId) &&
+        isVerifiedUser() &&
+        isValidAiDiagnostic(incoming()) &&
+        incoming().id == diagnosticId &&
+        incoming().created_at == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // --- /approval_history/{approvalId} (Flight Director Only, Immutable) ---
+    match /approval_history/{approvalId} {
+      allow get: if isValidId(approvalId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.fleet_id == 'orbitalguard-main';
+
+      allow create: if isValidId(approvalId) &&
+        isFlightDirector() &&
+        isValidApprovalHistory(incoming()) &&
+        incoming().id == approvalId &&
+        incoming().created_at == request.time;
+
+      allow update, delete: if false;
+    }
+  }
+}

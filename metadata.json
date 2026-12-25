@@ -1,0 +1,8 @@
+{
+  "name": "SATGuard AI",
+  "description": "AI-Powered Satellite Health Monitoring, Anomaly Injection Simulation \u0026 Fault Diagnostics Mission Control Platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

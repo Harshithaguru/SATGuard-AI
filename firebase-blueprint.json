@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Registered SATGuard AI operator profile with RBAC role and assigned satellite.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "full_name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["flight_director", "telemetry_analyst"] },
+        "assigned_satellite_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "full_name", "email", "role", "assigned_satellite_id", "created_at", "updated_at"]
+    },
+    "Satellite": {
+      "title": "Satellite",
+      "description": "Orbital asset metadata and current subsystem health summary.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fleet_id": { "type": "string", "enum": ["orbitalguard-main"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "orbit_type": { "type": "string", "enum": ["LEO", "GEO", "MEO", "SSO"] },
+        "status": { "type": "string", "enum": ["NOMINAL", "WARNING", "CRITICAL", "RECOVERING"] },
+        "last_contact": { "type": "string", "format": "date-time" },
+        "altitude_km": { "type": "number" },
+        "inclination_deg": { "type": "number" },
+        "uptime_pct": { "type": "number" },
+        "signal_latency_ms": { "type": "number" },
+        "health_score": { "type": "number" },
+        "active_fault": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "mission_role": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fleet_id", "name", "orbit_type", "status", "last_contact", "altitude_km", "inclination_deg", "uptime_pct", "signal_latency_ms", "health_score", "active_fault", "mission_role", "updated_at"]
+    },
+    "TelemetryLog": {
+      "title": "Telemetry Log Snapshot",
+      "description": "Persisted time-series telemetry snapshot recorded during anomalies, recoveries, or operator captures.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fleet_id": { "type": "string", "enum": ["orbitalguard-main"] },
+        "satellite_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "battery_voltage": { "type": "number" },
+        "solar_array_temp": { "type": "number" },
+        "reaction_wheel_rpm": { "type": "number" },
+        "signal_strength_dbm": { "type": "number" },
+        "fuel_level_pct": { "type": "number" },
+        "is_anomaly": { "type": "boolean" },
+        "fault_type": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "recorded_by": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fleet_id", "satellite_id", "timestamp", "battery_voltage", "solar_array_temp", "reaction_wheel_rpm", "signal_strength_dbm", "fuel_level_pct", "is_anomaly", "fault_type", "recorded_by", "created_at"]
+    },
+    "OperationalLog": {
+      "title": "Operational Log",
+      "description": "Subsystem operational event log entry persisted to Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fleet_id": { "type": "string", "enum": ["orbitalguard-main"] },
+        "satellite_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "subsystem": { "type": "string", "enum": ["POWER", "ADCS", "COMMS", "THERMAL", "PAYLOAD", "PROPULSION", "SYSTEM"] },
+        "severity": { "type": "string", "enum": ["INFO", "WARN", "CRITICAL"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fleet_id", "satellite_id", "timestamp", "subsystem", "severity", "message", "created_by", "created_at"]
+    },
+    "Incident": {
+      "title": "Incident Record",
+      "description": "Full lifecycle satellite incident with severity classification and audit trail.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fleet_id": { "type": "string", "enum": ["orbitalguard-main"] },
+        "satellite_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "anomaly_type": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "severity_level": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "severity_score": { "type": "number" },
+        "summary": { "type": "string", "minLength": 4, "maxLength": 300 },
+        "ai_explanation": { "type": "string", "minLength": 10, "maxLength": 3000 },
+        "recommended_actions": { "type": "array" },
+        "status": { "type": "string", "enum": ["OPEN", "INVESTIGATING", "AWAITING_APPROVAL", "RECOVERY_EXECUTED", "RESOLVED"] },
+        "reviewed_by_user_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewed_by_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "source": { "type": "string", "enum": ["gemini-helium", "fallback_playbook"] },
+        "resolution_banner": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fleet_id", "satellite_id", "anomaly_type", "severity_level", "severity_score", "summary", "ai_explanation", "recommended_actions", "status", "reviewed_by_user_id", "reviewed_by_name", "source", "resolution_banner", "created_at", "updated_at"]
+    },
+    "IncidentEvent": {
+      "title": "Incident Event",
+      "description": "Chronological audit trail event attached to an incident.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incident_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fleet_id": { "type": "string", "enum": ["orbitalguard-main"] },
+        "event_type": { "type": "string", "enum": ["DETECTED", "DIAGNOSTIC_RUN", "PLAYBOOK_GENERATED", "APPROVAL_RECORDED", "RECOVERY_EXECUTED", "RESOLVED", "NOTE"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "actor_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actor_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actor_role": { "type": "string", "enum": ["flight_director", "telemetry_analyst"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "incident_id", "fleet_id", "event_type", "message", "actor_name", "actor_uid", "actor_role", "created_at"]
+    },
+    "AiDiagnostic": {
+      "title": "AI Diagnostic Report",
+      "description": "Evidence-backed Gen AI root-cause investigation record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incident_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fleet_id": { "type": "string", "enum": ["orbitalguard-main"] },
+        "satellite_id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "abnormal_metric": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "deviation": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "history_delta": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "confidence_pct": { "type": "number" },
+        "uncertainty_note": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "affected_subsystem": { "type": "string", "enum": ["POWER", "ADCS", "COMMS", "THERMAL", "PAYLOAD", "PROPULSION", "SYSTEM"] },
+        "root_cause_summary": { "type": "string", "minLength": 4, "maxLength": 1200 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "source": { "type": "string", "enum": ["gemini-helium", "fallback_playbook"] },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "incident_id", "fleet_id", "satellite_id", "abnormal_metric", "deviation", "history_delta", "confidence_pct", "uncertainty_note", "affected_subsystem", "root_cause_summary", "created_by", "source", "created_at"]
+    },
+    "ApprovalHistory": {
+      "title": "Flight Director Approval Record",
+      "description": "Immutable audit record of Flight Director playbook approvals or rejections.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "incident_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fleet_id": { "type": "string", "enum": ["orbitalguard-main"] },
+        "operator_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "operator_uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["flight_director"] },
+        "decision": { "type": "string", "enum": ["APPROVED", "REJECTED"] },
+        "comment": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "incident_id", "fleet_id", "operator_name", "operator_uid", "role", "decision", "comment", "created_at"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Operator profile and RBAC role assignment." },
+    "/satellites/{satelliteId}": { "schema": { "$ref": "#/entities/Satellite" }, "description": "Satellite fleet metadata and live status." },
+    "/telemetry_logs/{logId}": { "schema": { "$ref": "#/entities/TelemetryLog" }, "description": "Persisted time-series telemetry snapshot logs." },
+    "/operational_logs/{logId}": { "schema": { "$ref": "#/entities/OperationalLog" }, "description": "Subsystem event logs (INFO/WARN/CRITICAL)." },
+    "/ai_incidents/{incidentId}": { "schema": { "$ref": "#/entities/Incident" }, "description": "Saved AI diagnostic incident reports and lifecycle state." },
+    "/incident_events/{eventId}": { "schema": { "$ref": "#/entities/IncidentEvent" }, "description": "Chronological incident audit timeline events." },
+    "/ai_diagnostics/{diagnosticId}": { "schema": { "$ref": "#/entities/AiDiagnostic" }, "description": "Structured evidence-backed AI diagnostic investigations." },
+    "/approval_history/{approvalId}": { "schema": { "$ref": "#/entities/ApprovalHistory" }, "description": "Immutable Flight Director approval and rejection log." }
+  }
+}

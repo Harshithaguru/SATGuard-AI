@@ -35,9 +35,15 @@ export function MissionHeader({
           <button
             type="button"
             onClick={() => onSelectTab('overview')}
-            className="font-display text-base font-semibold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer hover:text-cyan-300 transition-colors"
+            className="inline-flex items-center gap-2 font-display text-base font-semibold tracking-tight text-white whitespace-nowrap shrink-0 cursor-pointer hover:text-cyan-300 transition-colors"
           >
-            SATGuard AI
+            <img
+              src="/app-icon.png"
+              alt="SATGuard AI icon"
+              referrerPolicy="no-referrer"
+              className="w-7 h-7 rounded-md object-cover shrink-0 border border-slate-700/70"
+            />
+            <span>SATGuard AI</span>
           </button>
           <span
             className="inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-mono font-semibold tracking-wider uppercase rounded border border-amber-500/50 bg-amber-950/50 text-amber-300 whitespace-nowrap"

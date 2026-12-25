@@ -16,7 +16,7 @@ function createFirestoreClient(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId
@@ -24,6 +24,16 @@ function createFirestoreClient(): Firestore {
   } catch {
     return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
+}
+
+let preferRestTransport = false;
+
+export function shouldPreferRest(): boolean {
+  return preferRestTransport;
+}
+
+export function markWebChannelOffline(): void {
+  preferRestTransport = true;
 }
 
 export const db = createFirestoreClient();
@@ -94,9 +104,27 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
+async function probeRestReachability(): Promise<boolean> {
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    const res = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/test/connection?key=${firebaseConfig.apiKey}`
+    );
+    // Any HTTP response (including 403/404) confirms Firestore backend is live & reachable over HTTPS REST.
+    return res.status > 0;
+  } catch {
+    return false;
+  }
+}
+
+async function testConnection() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      getDocFromServer(doc(db, 'test', 'connection')),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('firestore-webchannel-timeout')), 5000);
+      }),
+    ]);
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
     const message = error instanceof Error ? error.message : String(error);
@@ -106,19 +134,20 @@ async function testConnection() {
       return;
     }
 
-    if (message.includes('the client is offline') || code === 'unavailable') {
-      const { markWebChannelOffline } = await import('./firestoreRest.ts');
+    if (
+      message.includes('the client is offline') ||
+      message.includes('firestore-webchannel-timeout') ||
+      message.includes('Could not reach Cloud Firestore backend') ||
+      code === 'unavailable'
+    ) {
       markWebChannelOffline();
-      try {
-        const res = await fetch(
-          `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/test/connection?key=${firebaseConfig.apiKey}`
-        );
-        // Any HTTP response (including 403/404) confirms Firestore backend is live & reachable over HTTPS REST.
-        if (res.status > 0) return;
-      } catch {
+      const reachable = await probeRestReachability();
+      if (!reachable) {
         console.error('Please check your Firebase configuration.');
       }
     }
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

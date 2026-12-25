@@ -86,18 +86,34 @@ AI-Powered Satellite Health Monitoring, Anomaly Injection Simulation, and Fault 
 
 ## Deploying to Production
 
-### Build & Run (Single Service — Render / Railway / Cloud Run)
+### 1. Deploy Firestore Security Rules
+1. Install and sign in to the Firebase CLI:
+   ```bash
+   npm install -g firebase-tools
+   firebase login
+   ```
+2. Select your Firebase project matching `firebase-applet-config.json` and deploy `firestore.rules`:
+   ```bash
+   firebase use <your-firebase-project-id>
+   firebase deploy --only firestore:rules
+   ```
+   *(If you use a named Firestore database ID, configure it in `firebase.json` under `"firestore": { "database": "<your-database-id>", "rules": "firestore.rules" }` before deploying.)*
+
+### 2. Single Service (Render / Railway / Cloud Run)
 ```bash
 npm run build
 NODE_ENV=production npm start
 ```
-Set `GEMINI_API_KEY` and `PORT` (defaults to `3000`) in your hosting provider's environment secrets.
+Set `GEMINI_API_KEY`, `DEFAULT_DIRECTOR_EMAIL`, `VITE_DEFAULT_DIRECTOR_EMAIL`, and `PORT` (defaults to `3000`) in your hosting provider's environment variables.
 
-### Split Deployment (Vercel Frontend + Render/Railway Backend)
-1. Deploy the Express backend (`server.ts`, `server/`, `src/types/`) to Render or Railway with build command `npm install` and start command `npx tsx server.ts`.
-2. Deploy the Vite frontend (`npm run build`, output directory `dist`) to Vercel.
-3. Add a Vercel rewrite in `vercel.json` routing `/api/*` requests to your Render/Railway backend URL.
+### 3. Split Deployment (Vercel Frontend + Render/Railway Backend)
+1. **Backend (Render or Railway)**: Deploy the repo with build command `npm install` and start command `NODE_ENV=production npm start` (requires Node 22+, or use `npx tsx server.ts`). Configure `GEMINI_API_KEY`, `DEFAULT_DIRECTOR_EMAIL`, and `PORT`.
+2. **Frontend (Vercel)**: Import the repo with build command `npm run build` and output directory `dist`. Set `VITE_DEFAULT_DIRECTOR_EMAIL`. The included `vercel.json` automatically rewrites SPA routes (`/(.*)` → `/index.html`) so page refreshes never return a 404.
+3. For split origins, add an `/api/(.*)` rewrite rule in `vercel.json` pointing to your Render/Railway backend URL before the catch-all `/index.html` rewrite.
+
+## CSV Exports
+All telemetry exports include a top comment line (`# SIMULATED TELEMETRY — SATGuard AI`) and use the filename prefix `SIMULATED_SATGuard_<SATELLITE_ID>_telemetry.csv`.
 
 ## Security Notes
 
-Please review and test `firestore.rules` thoroughly before opening your deployment to a wider organization. RBAC roles are validated directly against Firestore documents (never custom client claims), and unverified email accounts are blocked from write operations.
+Please review and test `firestore.rules` thoroughly before opening your deployment to a wider organization. RBAC roles are validated directly against Firestore documents (never custom client claims), `approval_history` entries are immutable, and unverified email accounts are blocked from write operations.

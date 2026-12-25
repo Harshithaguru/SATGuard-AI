@@ -1,17 +1,9 @@
 import firebaseConfig from '../../firebase-applet-config.json';
-import { auth } from './firebase.ts';
+import { auth, markWebChannelOffline, shouldPreferRest } from './firebase.ts';
 
 const DOCS_BASE = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents`;
 
-let preferRestTransport = false;
-
-export function shouldPreferRest(): boolean {
-  return preferRestTransport;
-}
-
-export function markWebChannelOffline(): void {
-  preferRestTransport = true;
-}
+export { shouldPreferRest, markWebChannelOffline };
 
 export function isOfflineError(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code;

@@ -75,7 +75,7 @@ export function TelemetryCharts({ satellite }: { satellite: SatelliteState }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `SIMULATED_${satellite.id}_telemetry.csv`;
+    link.download = `SIMULATED_SATGuard_${satellite.id}_telemetry.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };

@@ -45,6 +45,25 @@ import {
   type TelemetryPoint,
 } from '../types/orbital.ts';
 
+const READ_FALLBACK_TIMEOUT_MS = 5500;
+
+async function raceReadTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(Object.assign(new Error('Cloud Firestore backend timed out'), { code: 'unavailable' })),
+          READ_FALLBACK_TIMEOUT_MS
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function withRestFallback<T>(
   operationType: OperationType,
   path: string,
@@ -59,8 +78,10 @@ async function withRestFallback<T>(
     }
   }
 
+  const isRead = operationType === OperationType.GET || operationType === OperationType.LIST;
+
   try {
-    return await sdkFn();
+    return isRead ? await raceReadTimeout(sdkFn()) : await sdkFn();
   } catch (error) {
     if (isOfflineError(error)) {
       markWebChannelOffline();
@@ -616,10 +637,25 @@ export async function saveAiIncident(params: {
     created_by: params.reviewerUid,
     source: params.diagnostic.source,
   };
-  await setDoc(doc(db, 'ai_diagnostics', diagId), {
-    ...diagFields,
-    created_at: serverTimestamp(),
-  }).catch((e) => console.error('Diagnostic archive warning:', e));
+  await withRestFallback(
+    OperationType.CREATE,
+    `ai_diagnostics/${diagId}`,
+    async () => {
+      await setDoc(doc(db, 'ai_diagnostics', diagId), {
+        ...diagFields,
+        created_at: serverTimestamp(),
+      });
+    },
+    async () => {
+      await restCommitWrites([
+        {
+          relativePath: `ai_diagnostics/${diagId}`,
+          fields: diagFields,
+          serverTimeFields: ['created_at'],
+        },
+      ]);
+    }
+  ).catch((e) => console.error('Diagnostic archive warning:', e));
 
   const now = new Date().toISOString();
   return {
@@ -745,9 +781,14 @@ export async function listAiIncidents(): Promise<SavedAiIncident[]> {
         return rows.map((r) => mapIncident(r.data));
       }
     ),
-    getDocs(query(collection(db, 'incident_events'), where('fleet_id', '==', FLEET_ID), limit(120)))
-      .then((snap) =>
-        snap.docs.map((d) => {
+    withRestFallback(
+      OperationType.LIST,
+      'incident_events',
+      async () => {
+        const snap = await getDocs(
+          query(collection(db, 'incident_events'), where('fleet_id', '==', FLEET_ID), limit(120))
+        );
+        return snap.docs.map((d) => {
           const data = d.data();
           return {
             id: String(data.id),
@@ -760,15 +801,44 @@ export async function listAiIncidents(): Promise<SavedAiIncident[]> {
             actor_role: data.actor_role as OperatorRole,
             created_at: toIso(data.created_at),
           };
-        })
-      )
-      .catch(() => [] as IncidentEventEntry[]),
-    getDocs(query(collection(db, 'approval_history'), where('fleet_id', '==', FLEET_ID), limit(80)))
-      .then((snap) =>
-        snap.docs.map((d) => {
+        });
+      },
+      async () => {
+        const rows = await restRunQuery({
+          from: [{ collectionId: 'incident_events' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'fleet_id' },
+              op: 'EQUAL',
+              value: { stringValue: FLEET_ID },
+            },
+          },
+          limit: 120,
+        });
+        return rows.map((r) => ({
+          id: String(r.data.id),
+          incident_id: String(r.data.incident_id),
+          fleet_id: FLEET_ID,
+          event_type: r.data.event_type as IncidentEventEntry['event_type'],
+          message: String(r.data.message),
+          actor_name: String(r.data.actor_name),
+          actor_uid: String(r.data.actor_uid),
+          actor_role: r.data.actor_role as OperatorRole,
+          created_at: toIso(r.data.created_at),
+        }));
+      }
+    ).catch(() => [] as IncidentEventEntry[]),
+    withRestFallback(
+      OperationType.LIST,
+      'approval_history',
+      async () => {
+        const snap = await getDocs(
+          query(collection(db, 'approval_history'), where('fleet_id', '==', FLEET_ID), limit(80))
+        );
+        return snap.docs.map((d) => {
           const data = d.data();
           return {
-            id: String(data.id),
+            id: String(d.id),
             incident_id: String(data.incident_id),
             fleet_id: FLEET_ID,
             operator_name: String(data.operator_name),
@@ -778,9 +848,33 @@ export async function listAiIncidents(): Promise<SavedAiIncident[]> {
             comment: String(data.comment || ''),
             created_at: toIso(data.created_at),
           };
-        })
-      )
-      .catch(() => [] as ApprovalHistoryEntry[]),
+        });
+      },
+      async () => {
+        const rows = await restRunQuery({
+          from: [{ collectionId: 'approval_history' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'fleet_id' },
+              op: 'EQUAL',
+              value: { stringValue: FLEET_ID },
+            },
+          },
+          limit: 80,
+        });
+        return rows.map((r) => ({
+          id: String(r.id),
+          incident_id: String(r.data.incident_id),
+          fleet_id: FLEET_ID,
+          operator_name: String(r.data.operator_name),
+          operator_uid: String(r.data.operator_uid),
+          role: 'flight_director' as const,
+          decision: r.data.decision as ApprovalDecision,
+          comment: String(r.data.comment || ''),
+          created_at: toIso(r.data.created_at),
+        }));
+      }
+    ).catch(() => [] as ApprovalHistoryEntry[]),
   ]);
 
   return incidents

@@ -96,7 +96,13 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#07090E]/95 via-[#07090E]/45 to-[#07090E]/30" />
         <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <div className="flex items-center gap-2.5 text-slate-100">
+          <div className="flex items-center gap-3 text-slate-100">
+            <img
+              src="/app-icon.png"
+              alt="SATGuard AI icon"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-lg object-cover shrink-0 border border-slate-700/70"
+            />
             <span className="font-display text-xl font-semibold tracking-tight">SATGuard AI</span>
           </div>
 
@@ -132,9 +138,17 @@ export function AuthPage({ onSuccess }: { onSuccess: () => void }) {
       <div className="lg:col-span-6 flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md space-y-8">
           <div className="space-y-2">
-            <p className="lg:hidden font-display text-xl font-semibold tracking-tight text-white">
-              SATGuard AI
-            </p>
+            <div className="lg:hidden flex items-center gap-2.5">
+              <img
+                src="/app-icon.png"
+                alt="SATGuard AI icon"
+                referrerPolicy="no-referrer"
+                className="w-8 h-8 rounded-lg object-cover shrink-0 border border-slate-700/70"
+              />
+              <p className="font-display text-xl font-semibold tracking-tight text-white">
+                SATGuard AI
+              </p>
+            </div>
             <h2 className="font-display text-2xl font-semibold text-white tracking-tight">
               {mode === 'login' ? 'Operator Sign In' : 'Register Operator Account'}
             </h2>
